@@ -7,6 +7,7 @@ pub mod errors;
 pub mod events;
 pub mod governance;
 pub mod policy;
+pub mod recovery;
 pub mod storage;
 pub mod types;
 
