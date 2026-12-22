@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = []
+members = [
+    "crates/mldsa-verifier",
+]
 
 [workspace.dependencies]
 soroban-sdk = "=30.0.0"
