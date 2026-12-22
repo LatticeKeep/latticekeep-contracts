@@ -1,0 +1,20 @@
+[package]
+name = "hybrid-vault"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+mldsa-verifier = { path = "../mldsa-verifier" }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+ml-dsa = "0.1.2"
+sha2 = "0.10"
+rand_core = "0.6"
+hex = "0.4"
