@@ -390,3 +390,65 @@ fn test_constructor_emits_event() {
     let xdr_events = events.events();
     assert!(!xdr_events.is_empty());
 }
+
+// ========== Cross-Runtime Test Vector Verification ==========
+
+#[derive(serde::Deserialize)]
+struct TestVector {
+    level: std::string::String,
+    context: std::string::String,
+    message: std::string::String,
+    public_key_hex: std::string::String,
+    public_key_hash_hex: std::string::String,
+    signature_hex: std::string::String,
+    valid: bool,
+    #[allow(dead_code)]
+    description: std::string::String,
+}
+
+#[derive(serde::Deserialize)]
+struct TestVectors {
+    #[allow(dead_code)]
+    schema_version: std::string::String,
+    vectors: StdVec<TestVector>,
+}
+
+#[test]
+fn test_cross_runtime_vectors() {
+    let json_str = include_str!("../../../vectors/mldsa-test-vectors.json");
+    let test_vectors: TestVectors =
+        serde_json::from_str(json_str).expect("Failed to parse vectors");
+
+    for vector in &test_vectors.vectors {
+        let env = Env::default();
+        let client = setup_verifier(&env, vector.context.as_bytes());
+
+        let pk_bytes = hex::decode(&vector.public_key_hex).expect("bad pk hex");
+        let pk_hash_bytes = hex::decode(&vector.public_key_hash_hex).expect("bad hash hex");
+        let sig_bytes = hex::decode(&vector.signature_hex).expect("bad sig hex");
+
+        let payload = Bytes::from_slice(&env, vector.message.as_bytes());
+        let key_data = Bytes::from_slice(&env, &pk_hash_bytes);
+        let sig_data = make_sig_data_xdr(&env, &pk_bytes, &sig_bytes);
+
+        if vector.valid {
+            let result = client.verify(&payload, &key_data, &sig_data);
+            assert!(
+                result,
+                "Expected valid vector to verify: {} (level={}, context={})",
+                vector.description, vector.level, vector.context
+            );
+        } else {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                client.verify(&payload, &key_data, &sig_data)
+            }));
+            assert!(
+                result.is_err(),
+                "Expected tampered vector to trap: {} (level={}, context={})",
+                vector.description,
+                vector.level,
+                vector.context
+            );
+        }
+    }
+}
