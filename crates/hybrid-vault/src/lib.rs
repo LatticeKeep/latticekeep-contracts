@@ -279,3 +279,5 @@ impl CustomAccountInterface for HybridVault {
 
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod test_adversarial;
