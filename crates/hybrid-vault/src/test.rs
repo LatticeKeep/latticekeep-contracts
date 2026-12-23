@@ -908,3 +908,719 @@ fn test_update_timelock_config() {
     assert_eq!(config.timelock_ledgers, 50);
     assert_eq!(config.proposal_grace_ledgers, 100);
 }
+
+// ==========================================================================
+// Real __check_auth integration tests (no mock_all_auths)
+// ==========================================================================
+
+use ed25519_dalek::{Signer as DalekSigner, SigningKey as Ed25519SigningKey};
+use ml_dsa::{Generate, MlDsa44, MlDsa65, MlDsa87, SigningKey as MlDsaSigningKey};
+use sha2::{Digest, Sha256};
+use soroban_sdk::auth::{Context, ContractContext};
+use soroban_sdk::token::StellarAssetClient;
+use soroban_sdk::xdr::ToXdr;
+use soroban_sdk::{IntoVal, Symbol};
+
+use crate::types::{SignerSignature, VaultMlDsaSigData};
+
+const VERIFIER_CONTEXT: &[u8] = b"latticekeep-mldsa-v1";
+
+fn sha256_hash(data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    let result = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&result);
+    out
+}
+
+struct Ed25519Signer {
+    signing_key: Ed25519SigningKey,
+    signer_id: [u8; 32],
+}
+
+impl Ed25519Signer {
+    fn generate() -> Self {
+        let signing_key = Ed25519SigningKey::generate(&mut rand_core::OsRng);
+        let signer_id = signing_key.verifying_key().to_bytes();
+        Self {
+            signing_key,
+            signer_id,
+        }
+    }
+
+    fn sign(&self, payload: &[u8; 32]) -> [u8; 64] {
+        self.signing_key.sign(payload).to_bytes()
+    }
+
+    fn initial_signer(&self, env: &Env, role: SignerRole) -> InitialSigner {
+        InitialSigner {
+            id: BytesN::from_array(env, &self.signer_id),
+            kind: SignerKind::Ed25519,
+            role,
+        }
+    }
+
+    fn make_signature(&self, env: &Env, payload: &[u8; 32]) -> SignerSignature {
+        let sig_bytes = self.sign(payload);
+        SignerSignature {
+            signer_id: BytesN::from_array(env, &self.signer_id),
+            sig_data: soroban_sdk::Bytes::from_slice(env, &sig_bytes),
+        }
+    }
+}
+
+struct MlDsa44Signer {
+    sk: MlDsaSigningKey<MlDsa44>,
+    pk_bytes: std::vec::Vec<u8>,
+    pk_hash: [u8; 32],
+}
+
+impl MlDsa44Signer {
+    fn generate() -> Self {
+        let sk = MlDsaSigningKey::<MlDsa44>::generate();
+        let vk: &ml_dsa::VerifyingKey<MlDsa44> = sk.as_ref();
+        let encoded = vk.encode();
+        let pk_bytes: std::vec::Vec<u8> = AsRef::<[u8]>::as_ref(&encoded).to_vec();
+        let pk_hash = sha256_hash(&pk_bytes);
+        Self {
+            sk,
+            pk_bytes,
+            pk_hash,
+        }
+    }
+
+    fn initial_signer(&self, env: &Env, role: SignerRole) -> InitialSigner {
+        InitialSigner {
+            id: BytesN::from_array(env, &self.pk_hash),
+            kind: SignerKind::MlDsa44,
+            role,
+        }
+    }
+
+    fn make_signature(&self, env: &Env, payload: &[u8; 32]) -> SignerSignature {
+        let expanded = self.sk.expanded_key();
+        let sig = expanded
+            .sign_deterministic(payload, VERIFIER_CONTEXT)
+            .expect("signing failed");
+        let encoded_sig = sig.encode();
+        let sig_bytes: std::vec::Vec<u8> = AsRef::<[u8]>::as_ref(&encoded_sig).to_vec();
+
+        let sig_data = VaultMlDsaSigData {
+            public_key: soroban_sdk::Bytes::from_slice(env, &self.pk_bytes),
+            signature: soroban_sdk::Bytes::from_slice(env, &sig_bytes),
+        };
+        SignerSignature {
+            signer_id: BytesN::from_array(env, &self.pk_hash),
+            sig_data: sig_data.to_xdr(env),
+        }
+    }
+}
+
+struct MlDsa65Signer {
+    sk: MlDsaSigningKey<MlDsa65>,
+    pk_bytes: std::vec::Vec<u8>,
+    pk_hash: [u8; 32],
+}
+
+impl MlDsa65Signer {
+    fn generate() -> Self {
+        let sk = MlDsaSigningKey::<MlDsa65>::generate();
+        let vk: &ml_dsa::VerifyingKey<MlDsa65> = sk.as_ref();
+        let encoded = vk.encode();
+        let pk_bytes: std::vec::Vec<u8> = AsRef::<[u8]>::as_ref(&encoded).to_vec();
+        let pk_hash = sha256_hash(&pk_bytes);
+        Self {
+            sk,
+            pk_bytes,
+            pk_hash,
+        }
+    }
+
+    fn initial_signer(&self, env: &Env, role: SignerRole) -> InitialSigner {
+        InitialSigner {
+            id: BytesN::from_array(env, &self.pk_hash),
+            kind: SignerKind::MlDsa65,
+            role,
+        }
+    }
+
+    fn make_signature(&self, env: &Env, payload: &[u8; 32]) -> SignerSignature {
+        let expanded = self.sk.expanded_key();
+        let sig = expanded
+            .sign_deterministic(payload, VERIFIER_CONTEXT)
+            .expect("signing failed");
+        let encoded_sig = sig.encode();
+        let sig_bytes: std::vec::Vec<u8> = AsRef::<[u8]>::as_ref(&encoded_sig).to_vec();
+
+        let sig_data = VaultMlDsaSigData {
+            public_key: soroban_sdk::Bytes::from_slice(env, &self.pk_bytes),
+            signature: soroban_sdk::Bytes::from_slice(env, &sig_bytes),
+        };
+        SignerSignature {
+            signer_id: BytesN::from_array(env, &self.pk_hash),
+            sig_data: sig_data.to_xdr(env),
+        }
+    }
+}
+
+struct MlDsa87Signer {
+    sk: MlDsaSigningKey<MlDsa87>,
+    pk_bytes: std::vec::Vec<u8>,
+    pk_hash: [u8; 32],
+}
+
+impl MlDsa87Signer {
+    fn generate() -> Self {
+        let sk = MlDsaSigningKey::<MlDsa87>::generate();
+        let vk: &ml_dsa::VerifyingKey<MlDsa87> = sk.as_ref();
+        let encoded = vk.encode();
+        let pk_bytes: std::vec::Vec<u8> = AsRef::<[u8]>::as_ref(&encoded).to_vec();
+        let pk_hash = sha256_hash(&pk_bytes);
+        Self {
+            sk,
+            pk_bytes,
+            pk_hash,
+        }
+    }
+
+    fn initial_signer(&self, env: &Env, role: SignerRole) -> InitialSigner {
+        InitialSigner {
+            id: BytesN::from_array(env, &self.pk_hash),
+            kind: SignerKind::MlDsa87,
+            role,
+        }
+    }
+
+    fn make_signature(&self, env: &Env, payload: &[u8; 32]) -> SignerSignature {
+        let expanded = self.sk.expanded_key();
+        let sig = expanded
+            .sign_deterministic(payload, VERIFIER_CONTEXT)
+            .expect("signing failed");
+        let encoded_sig = sig.encode();
+        let sig_bytes: std::vec::Vec<u8> = AsRef::<[u8]>::as_ref(&encoded_sig).to_vec();
+
+        let sig_data = VaultMlDsaSigData {
+            public_key: soroban_sdk::Bytes::from_slice(env, &self.pk_bytes),
+            signature: soroban_sdk::Bytes::from_slice(env, &sig_bytes),
+        };
+        SignerSignature {
+            signer_id: BytesN::from_array(env, &self.pk_hash),
+            sig_data: sig_data.to_xdr(env),
+        }
+    }
+}
+
+fn register_verifier(env: &Env) -> Address {
+    let context_bytes = soroban_sdk::Bytes::from_slice(env, VERIFIER_CONTEXT);
+    env.register(mldsa_verifier::MlDsaVerifier, (context_bytes,))
+}
+
+fn sort_signatures(sigs: &mut [SignerSignature]) {
+    sigs.sort_by_key(|a| a.signer_id.to_array());
+}
+
+fn make_transfer_context(
+    env: &Env,
+    token_addr: &Address,
+    vault_addr: &Address,
+    to: &Address,
+    amount: i128,
+) -> Context {
+    Context::Contract(ContractContext {
+        contract: token_addr.clone(),
+        fn_name: Symbol::new(env, "transfer"),
+        args: vec![
+            env,
+            vault_addr.clone().into_val(env),
+            to.clone().into_val(env),
+            amount.into_val(env),
+        ],
+    })
+}
+
+fn make_self_call_context(env: &Env, vault_addr: &Address, fn_name: &str) -> Context {
+    Context::Contract(ContractContext {
+        contract: vault_addr.clone(),
+        fn_name: Symbol::new(env, fn_name),
+        args: Vec::new(env),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deploy_vault_no_mock<'a>(
+    env: &Env,
+    verifier: &Address,
+    signers: Vec<InitialSigner>,
+    auth_mode: AuthMode,
+    timelock_ledgers: u32,
+    proposal_grace_ledgers: u32,
+    guardian_config: GuardianConfig,
+    initial_policies: Vec<InitialAssetPolicy>,
+) -> (Address, HybridVaultClient<'a>) {
+    let vault_id = env.register(
+        crate::HybridVault,
+        (
+            verifier,
+            signers,
+            auth_mode,
+            timelock_ledgers,
+            proposal_grace_ledgers,
+            guardian_config,
+            initial_policies,
+        ),
+    );
+    let client = HybridVaultClient::new(env, &vault_id);
+    (vault_id, client)
+}
+
+// === Test 1: Hybrid Ed25519 + ML-DSA-65 transfer succeeds ===
+
+#[test]
+fn test_check_auth_hybrid_ed25519_and_mldsa65_transfer_succeeds() {
+    let env = Env::default();
+    let verifier_addr = register_verifier(&env);
+
+    let ed_signer = Ed25519Signer::generate();
+    let pq_signer = MlDsa65Signer::generate();
+
+    let token_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(token_admin.clone());
+    let token_addr = sac.address();
+    let recipient = Address::generate(&env);
+
+    let policy = AssetPolicy {
+        limit: 10_000,
+        window_ledgers: 100,
+        allowlist_enabled: true,
+    };
+    let initial_policy = InitialAssetPolicy {
+        asset: token_addr.clone(),
+        policy,
+        allowlist: vec![&env, recipient.clone()],
+    };
+
+    let signers = vec![
+        &env,
+        ed_signer.initial_signer(&env, SignerRole::Owner),
+        pq_signer.initial_signer(&env, SignerRole::Owner),
+    ];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let (vault_addr, _client) = deploy_vault_no_mock(
+        &env,
+        &verifier_addr,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        vec![&env, initial_policy],
+    );
+
+    let sac_admin = StellarAssetClient::new(&env, &token_addr);
+    env.mock_all_auths();
+    sac_admin.mint(&vault_addr, &50_000);
+    env.set_auths(&[]);
+
+    let payload = [1u8; 32];
+    let payload_bn = BytesN::from_array(&env, &payload);
+
+    let mut sigs = std::vec![
+        ed_signer.make_signature(&env, &payload),
+        pq_signer.make_signature(&env, &payload),
+    ];
+    sort_signatures(&mut sigs);
+    let sig_vec: Vec<SignerSignature> = Vec::from_slice(&env, &sigs);
+
+    let contexts = vec![
+        &env,
+        make_transfer_context(&env, &token_addr, &vault_addr, &recipient, 500),
+    ];
+
+    let result = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn,
+        sig_vec.into_val(&env),
+        &contexts,
+    );
+    assert_eq!(result, Ok(()));
+}
+
+// === Test 2: Hybrid MlDsa44 + MlDsa87 succeeds ===
+
+#[test]
+fn test_check_auth_hybrid_mldsa44_and_mldsa87_succeeds() {
+    let env = Env::default();
+    let verifier_addr = register_verifier(&env);
+
+    let pq44 = MlDsa44Signer::generate();
+    let pq87 = MlDsa87Signer::generate();
+    let ed = Ed25519Signer::generate();
+
+    let token_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(token_admin.clone());
+    let token_addr = sac.address();
+    let recipient = Address::generate(&env);
+
+    let policy = AssetPolicy {
+        limit: 10_000,
+        window_ledgers: 100,
+        allowlist_enabled: true,
+    };
+    let initial_policy = InitialAssetPolicy {
+        asset: token_addr.clone(),
+        policy,
+        allowlist: vec![&env, recipient.clone()],
+    };
+
+    let signers = vec![
+        &env,
+        ed.initial_signer(&env, SignerRole::Owner),
+        pq44.initial_signer(&env, SignerRole::Owner),
+        pq87.initial_signer(&env, SignerRole::Owner),
+    ];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let (vault_addr, _) = deploy_vault_no_mock(
+        &env,
+        &verifier_addr,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        vec![&env, initial_policy],
+    );
+
+    let sac_admin = StellarAssetClient::new(&env, &token_addr);
+    env.mock_all_auths();
+    sac_admin.mint(&vault_addr, &50_000);
+    env.set_auths(&[]);
+
+    let payload = [2u8; 32];
+    let payload_bn = BytesN::from_array(&env, &payload);
+
+    let mut sigs = std::vec![
+        ed.make_signature(&env, &payload),
+        pq44.make_signature(&env, &payload),
+        pq87.make_signature(&env, &payload),
+    ];
+    sort_signatures(&mut sigs);
+    let sig_vec: Vec<SignerSignature> = Vec::from_slice(&env, &sigs);
+
+    let contexts = vec![
+        &env,
+        make_transfer_context(&env, &token_addr, &vault_addr, &recipient, 100),
+    ];
+
+    let result = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn,
+        sig_vec.into_val(&env),
+        &contexts,
+    );
+    assert_eq!(result, Ok(()));
+}
+
+// === Test 3: PostQuantumOnly mode succeeds ===
+
+#[test]
+fn test_check_auth_post_quantum_only_mode_succeeds() {
+    let env = Env::default();
+    let verifier_addr = register_verifier(&env);
+
+    let pq65 = MlDsa65Signer::generate();
+
+    let token_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(token_admin.clone());
+    let token_addr = sac.address();
+    let recipient = Address::generate(&env);
+
+    let policy = AssetPolicy {
+        limit: 10_000,
+        window_ledgers: 100,
+        allowlist_enabled: false,
+    };
+    let initial_policy = InitialAssetPolicy {
+        asset: token_addr.clone(),
+        policy,
+        allowlist: Vec::new(&env),
+    };
+
+    let signers = vec![&env, pq65.initial_signer(&env, SignerRole::Owner)];
+    let auth_mode = AuthMode::PostQuantumOnly(PostQuantumOnlyConfig { min_mldsa: 1 });
+
+    let (vault_addr, _) = deploy_vault_no_mock(
+        &env,
+        &verifier_addr,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        vec![&env, initial_policy],
+    );
+
+    let sac_admin = StellarAssetClient::new(&env, &token_addr);
+    env.mock_all_auths();
+    sac_admin.mint(&vault_addr, &50_000);
+    env.set_auths(&[]);
+
+    let payload = [3u8; 32];
+    let payload_bn = BytesN::from_array(&env, &payload);
+
+    let sigs = std::vec![pq65.make_signature(&env, &payload)];
+    let sig_vec: Vec<SignerSignature> = Vec::from_slice(&env, &sigs);
+
+    let contexts = vec![
+        &env,
+        make_transfer_context(&env, &token_addr, &vault_addr, &recipient, 200),
+    ];
+
+    let result = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn,
+        sig_vec.into_val(&env),
+        &contexts,
+    );
+    assert_eq!(result, Ok(()));
+}
+
+// === Test 4: Spend limit resets on new window ===
+
+#[test]
+fn test_check_auth_spend_limit_resets_on_new_window() {
+    let env = Env::default();
+    let verifier_addr = register_verifier(&env);
+
+    let ed = Ed25519Signer::generate();
+    let pq = MlDsa65Signer::generate();
+
+    let token_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(token_admin.clone());
+    let token_addr = sac.address();
+    let recipient = Address::generate(&env);
+
+    let policy = AssetPolicy {
+        limit: 1000,
+        window_ledgers: 100,
+        allowlist_enabled: false,
+    };
+    let initial_policy = InitialAssetPolicy {
+        asset: token_addr.clone(),
+        policy,
+        allowlist: Vec::new(&env),
+    };
+
+    let signers = vec![
+        &env,
+        ed.initial_signer(&env, SignerRole::Owner),
+        pq.initial_signer(&env, SignerRole::Owner),
+    ];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let (vault_addr, _) = deploy_vault_no_mock(
+        &env,
+        &verifier_addr,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        vec![&env, initial_policy],
+    );
+
+    let sac_admin = StellarAssetClient::new(&env, &token_addr);
+    env.mock_all_auths();
+    sac_admin.mint(&vault_addr, &100_000);
+    env.set_auths(&[]);
+
+    env.ledger().set_sequence_number(100);
+
+    let payload1 = [4u8; 32];
+    let payload_bn1 = BytesN::from_array(&env, &payload1);
+
+    let mut sigs1 = std::vec![
+        ed.make_signature(&env, &payload1),
+        pq.make_signature(&env, &payload1),
+    ];
+    sort_signatures(&mut sigs1);
+
+    let contexts1 = vec![
+        &env,
+        make_transfer_context(&env, &token_addr, &vault_addr, &recipient, 1000),
+    ];
+
+    let result1 = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn1,
+        Vec::from_slice(&env, &sigs1).into_val(&env),
+        &contexts1,
+    );
+    assert_eq!(result1, Ok(()));
+
+    let payload2 = [5u8; 32];
+    let payload_bn2 = BytesN::from_array(&env, &payload2);
+    let mut sigs2 = std::vec![
+        ed.make_signature(&env, &payload2),
+        pq.make_signature(&env, &payload2),
+    ];
+    sort_signatures(&mut sigs2);
+
+    let contexts2 = vec![
+        &env,
+        make_transfer_context(&env, &token_addr, &vault_addr, &recipient, 1),
+    ];
+
+    let result2 = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn2,
+        Vec::from_slice(&env, &sigs2).into_val(&env),
+        &contexts2,
+    );
+    assert_eq!(result2, Err(Ok(VaultError::SpendingLimitExceeded)));
+
+    env.ledger().set_sequence_number(200);
+
+    let payload3 = [6u8; 32];
+    let payload_bn3 = BytesN::from_array(&env, &payload3);
+    let mut sigs3 = std::vec![
+        ed.make_signature(&env, &payload3),
+        pq.make_signature(&env, &payload3),
+    ];
+    sort_signatures(&mut sigs3);
+
+    let contexts3 = vec![
+        &env,
+        make_transfer_context(&env, &token_addr, &vault_addr, &recipient, 500),
+    ];
+
+    let result3 = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn3,
+        Vec::from_slice(&env, &sigs3).into_val(&env),
+        &contexts3,
+    );
+    assert_eq!(result3, Ok(()));
+}
+
+// === Test 5: Owner governance tier succeeds ===
+
+#[test]
+fn test_check_auth_owner_governance_tier_succeeds() {
+    let env = Env::default();
+    let verifier_addr = register_verifier(&env);
+
+    let ed = Ed25519Signer::generate();
+    let pq = MlDsa65Signer::generate();
+
+    let signers = vec![
+        &env,
+        ed.initial_signer(&env, SignerRole::Owner),
+        pq.initial_signer(&env, SignerRole::Owner),
+    ];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let (vault_addr, _) = deploy_vault_no_mock(
+        &env,
+        &verifier_addr,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        Vec::new(&env),
+    );
+
+    let payload = [7u8; 32];
+    let payload_bn = BytesN::from_array(&env, &payload);
+
+    let mut sigs = std::vec![
+        ed.make_signature(&env, &payload),
+        pq.make_signature(&env, &payload),
+    ];
+    sort_signatures(&mut sigs);
+    let sig_vec: Vec<SignerSignature> = Vec::from_slice(&env, &sigs);
+
+    for fn_name in &["propose_action", "cancel_proposal", "veto_recovery"] {
+        let contexts = vec![&env, make_self_call_context(&env, &vault_addr, fn_name)];
+        let result = env.try_invoke_contract_check_auth::<VaultError>(
+            &vault_addr,
+            &payload_bn,
+            sig_vec.clone().into_val(&env),
+            &contexts,
+        );
+        assert_eq!(result, Ok(()), "failed for fn_name: {fn_name}");
+    }
+}
+
+// === Test 6: Guardian recovery tier succeeds ===
+
+#[test]
+fn test_check_auth_guardian_recovery_tier_succeeds() {
+    let env = Env::default();
+    let verifier_addr = register_verifier(&env);
+
+    let ed_owner = Ed25519Signer::generate();
+    let pq_owner = MlDsa65Signer::generate();
+    let pq_guardian = MlDsa44Signer::generate();
+
+    let signers = vec![
+        &env,
+        ed_owner.initial_signer(&env, SignerRole::Owner),
+        pq_owner.initial_signer(&env, SignerRole::Owner),
+        pq_guardian.initial_signer(&env, SignerRole::Guardian),
+    ];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+    let gc = GuardianConfig {
+        enabled: true,
+        threshold: 1,
+        delay_ledgers: 200,
+    };
+
+    let (vault_addr, _) = deploy_vault_no_mock(
+        &env,
+        &verifier_addr,
+        signers,
+        auth_mode,
+        10,
+        20,
+        gc,
+        Vec::new(&env),
+    );
+
+    let payload = [8u8; 32];
+    let payload_bn = BytesN::from_array(&env, &payload);
+
+    let sigs = std::vec![pq_guardian.make_signature(&env, &payload)];
+    let sig_vec: Vec<SignerSignature> = Vec::from_slice(&env, &sigs);
+
+    let contexts = vec![
+        &env,
+        make_self_call_context(&env, &vault_addr, "propose_recovery"),
+    ];
+
+    let result = env.try_invoke_contract_check_auth::<VaultError>(
+        &vault_addr,
+        &payload_bn,
+        sig_vec.into_val(&env),
+        &contexts,
+    );
+    assert_eq!(result, Ok(()));
+}
