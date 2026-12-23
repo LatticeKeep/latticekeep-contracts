@@ -12,16 +12,17 @@ env:
 
 jobs:
   check:
-    name: Check, Clippy, Format, Test
+    name: Check, Clippy, Format, Test, Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
-          targets: wasm32-unknown-unknown
-          components: clippy, rustfmt
+          toolchain: "1.97.1"
+          targets: wasm32v1-none
+          components: rustfmt, clippy
 
       - name: Cache cargo registry and build
         uses: actions/cache@v4
@@ -41,10 +42,25 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
 
-      - name: Build WASM (mldsa-verifier)
-        run: cargo build --target wasm32-unknown-unknown --release -p mldsa-verifier
+      - name: Install stellar-cli v30.1.0
+        run: |
+          curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz -o stellar-cli.tar.gz
+          tar xzf stellar-cli.tar.gz
+          mkdir -p "$HOME/.local/bin"
+          mv stellar "$HOME/.local/bin/stellar"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Build WASM (hybrid-vault)
-        run: cargo build --target wasm32-unknown-unknown --release -p hybrid-vault
+      - name: Verify stellar-cli
+        run: stellar --version
+
+      - name: Build contracts
+        run: stellar contract build
+
+      - name: Verify WASM artifacts
+        run: |
+          test -f target/wasm32v1-none/release/mldsa_verifier.wasm
+          test -f target/wasm32v1-none/release/hybrid_vault.wasm
+          ls -lh target/wasm32v1-none/release/mldsa_verifier.wasm
+          ls -lh target/wasm32v1-none/release/hybrid_vault.wasm
