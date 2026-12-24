@@ -19,7 +19,7 @@ use storage::VaultDataKey;
 use types::{
     AssetPolicy, AuthMode, GuardianConfig, HybridRequiredConfig, InitialAssetPolicy, InitialSigner,
     PostQuantumOnlyConfig, ProposalAction, ProposalRecord, RecoveryRecord, SignerKind,
-    SignerRecord, SignerRole, SignerSignature, VaultConfig, INSTANCE_TTL_EXTEND_TO,
+    SignerRecord, SignerRole, SignerSignature, SpendWindowState, VaultConfig, INSTANCE_TTL_EXTEND_TO,
     INSTANCE_TTL_THRESHOLD, MAX_INITIAL_ALLOWLIST_PER_ASSET, MAX_INITIAL_POLICIES, MAX_SIGNERS,
     MIN_PROPOSAL_GRACE_LEDGERS, MIN_TIMELOCK_LEDGERS, PERSISTENT_TTL_EXTEND_TO,
     PERSISTENT_TTL_THRESHOLD,
@@ -229,6 +229,21 @@ impl HybridVault {
             .unwrap()
     }
 
+    pub fn list_signers(env: Env) -> Vec<SignerRecord> {
+        let ids: Vec<BytesN<32>> = env
+            .storage()
+            .instance()
+            .get(&VaultDataKey::SignerIds)
+            .unwrap();
+        let mut records = Vec::new(&env);
+        for id in ids.iter() {
+            let key = VaultDataKey::Signer(id);
+            let record: SignerRecord = env.storage().persistent().get(&key).unwrap();
+            records.push_back(record);
+        }
+        records
+    }
+
     pub fn get_asset_policy(env: Env, asset: Address) -> Result<AssetPolicy, VaultError> {
         let key = VaultDataKey::AssetPolicy(asset);
         env.storage()
@@ -253,12 +268,36 @@ impl HybridVault {
             .ok_or(VaultError::RecoveryNotFound)
     }
 
-    pub fn is_allowed(env: Env, asset: Address, destination: Address) -> bool {
+    pub fn is_allowlisted(env: Env, asset: Address, destination: Address) -> bool {
         let key = VaultDataKey::Allowlist(asset, destination);
         env.storage()
             .persistent()
             .get::<_, bool>(&key)
             .unwrap_or(false)
+    }
+
+    pub fn get_spend_usage(env: Env, asset: Address) -> SpendWindowState {
+        let policy_key = VaultDataKey::AssetPolicy(asset.clone());
+        let policy: Option<AssetPolicy> = env.storage().persistent().get(&policy_key);
+        let policy = match policy {
+            Some(p) => p,
+            None => {
+                return SpendWindowState {
+                    window_id: 0,
+                    spent: 0,
+                }
+            }
+        };
+        let current_window = (env.ledger().sequence() as u64) / (policy.window_ledgers as u64);
+        let spend_key = VaultDataKey::SpendWindow(asset);
+        let state: Option<SpendWindowState> = env.storage().persistent().get(&spend_key);
+        match state {
+            Some(s) if s.window_id == current_window => s,
+            _ => SpendWindowState {
+                window_id: current_window,
+                spent: 0,
+            },
+        }
     }
 }
 

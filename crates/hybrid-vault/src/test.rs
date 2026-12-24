@@ -4,9 +4,11 @@ use soroban_sdk::testutils::{Address as _, BytesN as _, Ledger};
 use soroban_sdk::{vec, Address, BytesN, Env, Vec};
 
 use crate::errors::VaultError;
+use crate::storage::VaultDataKey;
 use crate::types::{
     AssetPolicy, AuthMode, GuardianConfig, HybridRequiredConfig, InitialAssetPolicy, InitialSigner,
     PostQuantumOnlyConfig, ProposalAction, ProposalStatus, SignerKind, SignerRole,
+    SpendWindowState,
 };
 use crate::HybridVaultClient;
 
@@ -314,7 +316,7 @@ fn test_constructor_with_initial_policy() {
     assert_eq!(stored_policy.limit, 1000);
     assert_eq!(stored_policy.window_ledgers, 100);
     assert!(stored_policy.allowlist_enabled);
-    assert!(client.is_allowed(&asset, &dest));
+    assert!(client.is_allowlisted(&asset, &dest));
 }
 
 // === Governance tests ===
@@ -809,7 +811,7 @@ fn test_set_allowlist_via_governance() {
         vec![&env, initial_policy],
     );
 
-    assert!(!client.is_allowed(&asset, &dest));
+    assert!(!client.is_allowlisted(&asset, &dest));
 
     let proposal_id = client.propose_action(&ProposalAction::SetAllowlist(
         asset.clone(),
@@ -821,7 +823,7 @@ fn test_set_allowlist_via_governance() {
         .set_sequence_number(env.ledger().sequence() + 11);
     client.execute_proposal(&proposal_id);
 
-    assert!(client.is_allowed(&asset, &dest));
+    assert!(client.is_allowlisted(&asset, &dest));
 }
 
 // === Remove asset policy via governance ===
@@ -907,6 +909,212 @@ fn test_update_timelock_config() {
     let config = client.get_config();
     assert_eq!(config.timelock_ledgers, 50);
     assert_eq!(config.proposal_grace_ledgers, 100);
+}
+
+// === list_signers tests ===
+
+#[test]
+fn test_list_signers_returns_all_records() {
+    let env = setup_env();
+    let verifier = Address::generate(&env);
+    let ed_owner = make_ed25519_signer(&env, SignerRole::Owner);
+    let pq_owner = make_mldsa_signer(&env, SignerRole::Owner);
+
+    let signers = vec![&env, ed_owner.clone(), pq_owner.clone()];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let client = deploy_vault(
+        &env,
+        &verifier,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        Vec::new(&env),
+    );
+
+    let records = client.list_signers();
+    assert_eq!(records.len(), 2);
+
+    let r0 = records.get(0).unwrap();
+    assert_eq!(r0.id, ed_owner.id);
+    assert_eq!(r0.kind, SignerKind::Ed25519);
+    assert_eq!(r0.role, SignerRole::Owner);
+
+    let r1 = records.get(1).unwrap();
+    assert_eq!(r1.id, pq_owner.id);
+    assert_eq!(r1.kind, SignerKind::MlDsa44);
+    assert_eq!(r1.role, SignerRole::Owner);
+}
+
+// === is_allowlisted tests ===
+
+#[test]
+fn test_is_allowlisted_returns_false_for_unknown() {
+    let env = setup_env();
+    let verifier = Address::generate(&env);
+    let ed_owner = make_ed25519_signer(&env, SignerRole::Owner);
+    let pq_owner = make_mldsa_signer(&env, SignerRole::Owner);
+
+    let signers = vec![&env, ed_owner, pq_owner];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let client = deploy_vault(
+        &env,
+        &verifier,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        Vec::new(&env),
+    );
+
+    let asset = Address::generate(&env);
+    let dest = Address::generate(&env);
+    assert!(!client.is_allowlisted(&asset, &dest));
+}
+
+// === get_spend_usage tests ===
+
+#[test]
+fn test_get_spend_usage_no_policy_returns_zero() {
+    let env = setup_env();
+    let verifier = Address::generate(&env);
+    let ed_owner = make_ed25519_signer(&env, SignerRole::Owner);
+    let pq_owner = make_mldsa_signer(&env, SignerRole::Owner);
+
+    let signers = vec![&env, ed_owner, pq_owner];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    let client = deploy_vault(
+        &env,
+        &verifier,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        Vec::new(&env),
+    );
+
+    let asset = Address::generate(&env);
+    let usage = client.get_spend_usage(&asset);
+    assert_eq!(usage.window_id, 0);
+    assert_eq!(usage.spent, 0);
+}
+
+#[test]
+fn test_get_spend_usage_with_policy_no_spend() {
+    let env = setup_env();
+    let verifier = Address::generate(&env);
+    let ed_owner = make_ed25519_signer(&env, SignerRole::Owner);
+    let pq_owner = make_mldsa_signer(&env, SignerRole::Owner);
+
+    let asset = Address::generate(&env);
+    let policy = AssetPolicy {
+        limit: 1000,
+        window_ledgers: 100,
+        allowlist_enabled: false,
+    };
+    let initial_policy = InitialAssetPolicy {
+        asset: asset.clone(),
+        policy,
+        allowlist: Vec::new(&env),
+    };
+
+    let signers = vec![&env, ed_owner, pq_owner];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    env.ledger().set_sequence_number(150);
+
+    let client = deploy_vault(
+        &env,
+        &verifier,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        vec![&env, initial_policy],
+    );
+
+    let usage = client.get_spend_usage(&asset);
+    assert_eq!(usage.window_id, 1);
+    assert_eq!(usage.spent, 0);
+}
+
+#[test]
+fn test_get_spend_usage_window_rollover_resets_spent() {
+    let env = setup_env();
+    let verifier = Address::generate(&env);
+    let ed_owner = make_ed25519_signer(&env, SignerRole::Owner);
+    let pq_owner = make_mldsa_signer(&env, SignerRole::Owner);
+
+    let asset = Address::generate(&env);
+    let policy = AssetPolicy {
+        limit: 1000,
+        window_ledgers: 100,
+        allowlist_enabled: false,
+    };
+    let initial_policy = InitialAssetPolicy {
+        asset: asset.clone(),
+        policy,
+        allowlist: Vec::new(&env),
+    };
+
+    let signers = vec![&env, ed_owner, pq_owner];
+    let auth_mode = AuthMode::HybridRequired(HybridRequiredConfig {
+        min_ed25519: 1,
+        min_mldsa: 1,
+    });
+
+    env.ledger().set_sequence_number(50);
+
+    let client = deploy_vault(
+        &env,
+        &verifier,
+        signers,
+        auth_mode,
+        10,
+        20,
+        default_guardian_config(),
+        vec![&env, initial_policy],
+    );
+
+    let vault_addr = client.address.clone();
+    let spend_key = VaultDataKey::SpendWindow(asset.clone());
+    env.as_contract(&vault_addr, || {
+        env.storage().persistent().set(
+            &spend_key,
+            &SpendWindowState {
+                window_id: 0,
+                spent: 500,
+            },
+        );
+    });
+
+    let usage = client.get_spend_usage(&asset);
+    assert_eq!(usage.window_id, 0);
+    assert_eq!(usage.spent, 500);
+
+    env.ledger().set_sequence_number(100);
+    let usage2 = client.get_spend_usage(&asset);
+    assert_eq!(usage2.window_id, 1);
+    assert_eq!(usage2.spent, 0);
 }
 
 // ==========================================================================
