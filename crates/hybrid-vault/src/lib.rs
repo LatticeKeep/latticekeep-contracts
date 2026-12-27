@@ -19,10 +19,10 @@ use storage::VaultDataKey;
 use types::{
     AssetPolicy, AuthMode, GuardianConfig, HybridRequiredConfig, InitialAssetPolicy, InitialSigner,
     PostQuantumOnlyConfig, ProposalAction, ProposalRecord, RecoveryRecord, SignerKind,
-    SignerRecord, SignerRole, SignerSignature, SpendWindowState, VaultConfig, INSTANCE_TTL_EXTEND_TO,
-    INSTANCE_TTL_THRESHOLD, MAX_INITIAL_ALLOWLIST_PER_ASSET, MAX_INITIAL_POLICIES, MAX_SIGNERS,
-    MIN_PROPOSAL_GRACE_LEDGERS, MIN_TIMELOCK_LEDGERS, PERSISTENT_TTL_EXTEND_TO,
-    PERSISTENT_TTL_THRESHOLD,
+    SignerRecord, SignerRole, SignerSignature, SpendWindowState, VaultConfig,
+    INSTANCE_TTL_EXTEND_TO, INSTANCE_TTL_THRESHOLD, MAX_INITIAL_ALLOWLIST_PER_ASSET,
+    MAX_INITIAL_POLICIES, MAX_SIGNERS, MIN_PROPOSAL_GRACE_LEDGERS, MIN_TIMELOCK_LEDGERS,
+    PERSISTENT_TTL_EXTEND_TO, PERSISTENT_TTL_THRESHOLD,
 };
 
 #[contract]
