@@ -1,7 +1,5 @@
 # LatticeKeep Contracts
 
-> **TESTNET ONLY | UNAUDITED | NO REAL FUNDS**
-
 [![CI](https://github.com/LatticeKeep/latticekeep-contracts/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LatticeKeep/latticekeep-contracts/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -241,13 +239,7 @@ latticekeep-contracts/
 
 ## Security
 
-See [SECURITY.md](SECURITY.md). These contracts are **unaudited** and intended for **Testnet use only**. Do not use with real funds.
-
-Key considerations:
-- ML-DSA verification uses Soroban native host functions (not JS)
-- `__check_auth` enforces signature sorting to prevent replay
-- Guardian recovery includes owner veto window
-- Lockout prevention validates all signer changes
+See [SECURITY.md](SECURITY.md) for the security policy, threat model, and vulnerability reporting.
 
 ## Contributing
 

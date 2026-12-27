@@ -1,8 +1,8 @@
 # Security Policy
 
-## Status: Testnet-Only and Unaudited (v0.1.0)
+## Status
 
-**LatticeKeep contracts have NOT been audited.** They are experimental software intended for Stellar Testnet use only. Do NOT deploy to Mainnet or use with real funds.
+LatticeKeep contracts are currently deployed on the Stellar Testnet (Protocol 30 / CAP-87). They have not undergone a third-party security audit. The deploy scripts refuse Mainnet deployment.
 
 ## Supported Versions
 
@@ -31,7 +31,7 @@ These contracts implement post-quantum ML-DSA (FIPS 204) signature verification 
 
 ## Known Limitations
 
-- Contracts are unaudited and may contain vulnerabilities
+- Contracts have not been audited by a third party
 - ML-DSA host functions depend on Stellar Protocol 30 (CAP-87) availability
 - No formal verification has been performed
 - Test coverage, while extensive, does not guarantee correctness
