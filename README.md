@@ -5,7 +5,7 @@
 
 Post-quantum hybrid treasury contracts for Stellar Protocol 30 (Soroban). LatticeKeep implements ML-DSA (FIPS 204) signature verification alongside Ed25519 for quantum-resistant asset custody.
 
-**[Live App](https://latticekeep-app-gamma.vercel.app)** · **[Docs Portal](https://latticekeep.github.io/)** · **[SDK Reference](https://latticekeep.github.io/latticekeep-sdk/)** · **[SDK Repo](https://github.com/LatticeKeep/latticekeep-sdk)** · **[App Repo](https://github.com/LatticeKeep/latticekeep-app)**
+**[Live App](https://latticekeep-app-gamma.vercel.app)** · **[Docs Portal](https://latticekeep-docs.vercel.app)** · **[SDK API Reference](https://latticekeep-docs.vercel.app/api/)** · **[SDK Repo](https://github.com/LatticeKeep/latticekeep-sdk)** · **[App Repo](https://github.com/LatticeKeep/latticekeep-app)**
 
 ---
 
@@ -244,6 +244,12 @@ See [SECURITY.md](SECURITY.md) for the security policy, threat model, and vulner
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Maintainer & Contact
+
+- **Maintainer:** [@Mayorjeff](https://github.com/Mayorjeff)
+- **Issues & Discussions:** [GitHub Issues](https://github.com/LatticeKeep/latticekeep-contracts/issues)
+- **Security Reports:** [Private Vulnerability Reporting](https://github.com/LatticeKeep/latticekeep-contracts/security/advisories/new) — see [SECURITY.md](SECURITY.md)
 
 ## License
 

@@ -15,9 +15,11 @@ LatticeKeep contracts are currently deployed on the Stellar Testnet (Protocol 30
 If you discover a security vulnerability, please report it responsibly:
 
 1. **Do NOT open a public issue.**
-2. Email security concerns to the maintainers via the repository's Security tab on GitHub.
+2. Use [GitHub Private Vulnerability Reporting](https://github.com/LatticeKeep/latticekeep-contracts/security/advisories/new) to file a confidential advisory.
 3. Include a description of the vulnerability, steps to reproduce, and potential impact.
 4. Allow reasonable time for a fix before public disclosure.
+
+**Maintainer:** [@Mayorjeff](https://github.com/Mayorjeff)
 
 ## Scope
 
